@@ -9,9 +9,9 @@
 | Genre | Single-player direction/removal puzzle (perfect information, deterministic) |
 | Players | 1; a global high-score board when signed in (§12) |
 | Session | 30 s (Learn lesson) to ~4 min (7×7 Journey stage); Score Chase runs until the plate locks |
-| Platforms | StarHermit engine script game (engine 1.55.0, host API 1.55): natively in the StarHermit client, in desktop and mobile browsers on the engine's web runtime |
+| Platforms | StarHermit engine script game (engine 1.58.0, host API 1.58): natively in the StarHermit client, in desktop and mobile browsers on the engine's web runtime |
 | Rendering | `starhermit:scene` (three.js-style retained 3D scene) for the plate; every menu, HUD line and card is `starhermit:ui` (immediate mode) styled from the browser build's converted CSS |
-| Version | `starhermit.txt`: `version=1.0.0`, `contentVersion=1`, `engine.version=1.55.0`, `engine.minor=55` |
+| Version | `starhermit.txt`: `version=1.0.0`, `contentVersion=1`, `engine.version=1.58.0`, `engine.minor=58` |
 
 File map (everything that ships or tests the game):
 
@@ -107,7 +107,7 @@ Worked example, Journey 1 (5 single arrows, par 60 s), cleared with no mistakes 
 
 ### RNG and seeding
 
-`createGame` derives the rules stream `RNG.derive(seed, STREAM_RULES)` (`seed ^ 0x9e3779b9`, mulberry32). `generateBoard` shuffles cells, places bolts, big arrows, then singles with dealt directions; a candidate is accepted only if `solve()` finds a full removal order and (strict pass, ≥6 pieces) between 1 and ⌈70 %⌉ of pieces are free at the start. 200 strict attempts, 400 relaxed, then a constructive placer (`constructiveAttempt`, 400 + 200 tries) that places pieces in reverse removal order so dense configs are solvable by construction. `solve` is a memoised DFS capped at 250 000 nodes. Seeds per mode are in §5. Decor (`STREAM_DECOR`) drives the ingots beside the plate; `STREAM_AV` drives synth pitch variants; neither touches rules.
+`createGame` derives the rules stream `RNG.derive(seed, STREAM_RULES)` (`seed ^ 0x9e3779b9`, mulberry32). `generateBoard` shuffles cells, places bolts, big arrows, then singles with dealt directions; a candidate is accepted only if `solve()` finds a full removal order and (strict pass, ≥6 pieces) between 1 and ⌈70 %⌉ of pieces are free at the start. 200 strict attempts, 400 relaxed, then a constructive placer (`constructiveAttempt`, 400 + 200 tries) that places pieces in reverse removal order so dense configs are solvable by construction. `solve` repeatedly removes the first clear arrow. Removing a piece cannot block any other lane, so no backtracking is required. Seeds per mode are in §5. Decor (`STREAM_DECOR`) drives the ingots beside the plate; `STREAM_AV` drives synth pitch variants; neither touches rules.
 
 ### Hints and undo
 
@@ -122,11 +122,21 @@ Worked example, Journey 1 (5 single arrows, par 60 s), cleared with no mistakes 
 | Daily | Title or Modes → **Daily** | `dailyConfig(utcDateString())` | FNV of `arrowexodus-daily-v1-<date>` | yes / yes | 240 s only on rot 6 |
 | Practice (Casual 4×4·6, Apprentice 5×5·10·2 bolts·1 big, Expert 6×6·14·4·2) | Modes → Practice → preset | `PRACTICE` | `hash(id:sessionId:roundsPlayed)` — fresh every round | yes / yes | none |
 | Challenge (c1–c6) | Modes → Challenge → card | `CHALLENGES` | fixed 501–506 | per card; no undo except c2 | c1 90 s, c5 120 s, c6 180 s |
+| One-try boards | Modes → Challenge → One-try boards | `ONE_TRY` | fixed 621–623 | no / no | none |
+| Board collection (2,000 boards) | Title or Modes → **Board collection** | Five tiers of fixed layouts from twenty authored board patterns | fixed board number | yes / yes | none |
 | Score Chase (endless) | Modes → Score chase → **Begin** | `SCORE_CHASE` 6×6, 12 arrows, 3 bolts, 1 big | per round like Practice | no / no | none |
+
+**Board collection.** Every layout can be played by number or resumed from the first uncleared board. The five tiers progress from compact plates to dense wide-arrow and bolt layouts. Longer blocking chains drive the later tiers. A clear marks that board in the collection and opens the next number. Results, the pause menu, and later visits return to the last browsed range. Collection progress saves separately from Journey stars and ranked scores.
 
 **Journey curve** (`content.js J`): 4×4 with 5→8 arrows (1–4); 5×5 9→12 (5–8); bolts from 9; theme index steps up every ~8 stages; time limit first at 15; big arrows from 17; 6×6 from 14, 7×7 from 25; stage 40 "Grand Exodus" is 7×7, 20 arrows, 6 bolts, 3 bigs, 200 s. Mastery stages (10, 20, 30, 40) flag `mastery:true` and combine everything introduced so far. Stages are not gated: **Play** always picks the first stage without stars, and results offer **Next stage** after any win.
 
-**Daily** parameters from `rot = dayIndex % 7`: size 5 + (rot % 3); arrows min(9 + 2·rot, size² − 8); bolts rot % 4; bigs 1 + (rot % 2) when rot ≥ 4; par 120 + 20·rot s; theme `THEMES[rot % 5]`. Best score per date is stored in `dailiesDone`.
+**Daily** parameters from `rot = dayIndex % 7`: size 5 + (rot % 3); arrows min(9 + 2·rot, size² − 8); bolts rot % 4; bigs 1 + (rot % 2) when rot ≥ 4; par 120 + 20·rot s; theme `THEMES[rot % 5]`. Best score per date is stored in `dailiesDone`. The Daily trophies calendar opens today's or any past day's plate and marks completed days.
+
+**One-try boards.** A blocked tap immediately restores the original plate with the same seed, resets the timer, and clears the round's score.
+
+**Lane guidance.** Hold an arrow to highlight its route to the plate edge and mark the first blocking tile. Big arrows show both routes. Press G to inspect the arrow under the keyboard cursor.
+
+**Hints.** Hint outlines a launchable arrow and draws its open route to the edge. Both lanes are drawn for an arrow spanning two lanes. The highlight stays until the next successful launch, undo, or end of the round. Players can tap the highlighted tile or choose **Launch highlighted arrow** in the HUD. The HUD and screen reader identify the tile by row and column, and every active tile has a named engine target.
 
 **Score Chase waves** (`nextWaveParams`): wave n deals bolts min(3 + ⌊n/2⌋, 8), bigs min(1 + n % 2, 4), arrows max(6, min(12 + n, 36 − bolts − bigs − 6)), from the continuing rules stream; the HUD shows `plate n`. The round ends only by lock-up or resign; `endlessBest` persists.
 
@@ -137,6 +147,8 @@ Worked example, Journey 1 (5 single arrows, par 60 s), cleared with no mistakes 
 ## 6. Controls and interaction
 
 The manifest declares eight actions; players rebind keys and pads in the runtime's Options › Controls, and the HUD's key hints ("Hint (H)") show the player's binding (with a touch screen in use the hints are left out).
+
+**Text board** lists arrows in row and column order. Each entry shows the direction and whether its lane is clear or where it is blocked. Select an arrow in the list to take the same action as tapping it on the plate. Timed rounds continue while the list is open.
 
 | Action | Keyboard | Gamepad | Pointer / touch | Feedback |
 |---|---|---|---|---|
@@ -166,7 +178,7 @@ title ──Play/Daily──────────────► play ◄─�
 - **Info panels**: Journey (stage n of 40, cleared count, stars), Practice (three preset buttons with board summary), Challenge (six cards with their intro beside them, or below on phones, and local best), Score Chase (intro + local best), Profile (rounds, wins, arrows launched, best combo, achievements n/9). Pages are 1180 px wide at most, 24/32 px padding (16/14 on phones), scrolling.
 - **Play**: the plate fills the window; the mode + stage title and the intro / lesson text wrap above it; the caption line, the status line (Score · arrows left · mistakes · time · limit · plate) and the action buttons (wrapping rows) sit below it. On a short landscape screen the title column is at the left and the caption, status and a column of actions at the right, the plate between them at nearly the full height. The camera is fitted (`render.frameBoard`) so the whole plate sits in the free part of the window, at most 760 logical px.
 - **Results**: headline ("Plate cleared!", "No clear paths left", "Time's up", "Round resigned") as the card's title, illustration (cleared / locked), breakdown rows (Exits, Best combo, Flawless bonus, Time bonus, Plates cleared, Mistakes, Time, Total), the leaderboard line when signed in, buttons; Replay has focus. A lesson's goal shows the lesson card (Lesson complete, the lesson title, Next lesson) 0.7 s after it is reached.
-- **Settings** (from the title or the pause card): Visual theme (themes above the player's stars are listed disabled with "unlock at n stars"), Captions for sound cues, **Sound, graphics and more…** (opens the runtime's Options: volumes and mute, graphics level and frame-rate limit, language, controls, accessibility), Close.
+- **Settings** (from the title or the pause card): Visual theme (themes above the player's stars are listed disabled with "unlock at n stars"), Captions for sound cues, **Sound, graphics and more…** (opens the runtime's Options: volumes and mute, Auto or Custom graphics and the frame-rate limit, language, controls, accessibility), Close.
 - **Toast** (`ui.toast`) at the bottom for invite and sign-out notices, also announced to screen readers.
 
 ## 8. Art direction
@@ -191,7 +203,7 @@ title ──Play/Daily──────────────► play ◄─�
 
 **Motion.** Tween manager with authored easings. Launch: 0.5 s ease-in slide off the plate with a small arc and spin, sparks at the edge, camera shake 0.04 (0.08 big). Blocked: 0.3 s perpendicular shake. Drop-in: 0.35 s ease-out fall for new waves. Win: gold burst (`#ffd070`), shake 0.12. Free markers pulse ±12 %. Hint ring `#7fb0ff`. **Reduced motion** (the runtime's preference): pieces vanish instantly, no drop-in, no shake, no pulse, no dust motes, lamp shimmer or title drift; event timing is unchanged.
 
-**Graphics.** The runtime's Options › Graphics chooses the graphics level (Auto from the GPU, or one of ten); the engine-owned effects (shadows and their size, AO, bloom, grade, anti-aliasing) are the level's own `levelSettings()`; its quality tier picks one of the browser build's art rows (`js/gfx.js`), and the level's particle budget over the tier's first level's scales the sparks (at most 4×, never past the pool). The runtime owns render scale, pixel-ratio cap, adaptive resolution and the frame-rate limit. The look: image-based light from `RoomEnvironment(renderer)` prefiltered once (each standard material takes it as its own envMap at the page's envMapIntensity) (`reflections`; the hemisphere fill drops from 0.55 to 0.2); surface detail (procedural brushed-steel colour/roughness maps on the plate, rim and bolts, fine grain on cells, clearcoat enamel, a lamp-pool workbench texture); key-light shadows; `renderer.ao` (GTAO), `renderer.bloom` (strength 0.45, threshold 1.6, so only the HDR free-marker dots (×5) and sparks (×4) bloom), `renderer.grade` (display-space S-curve contrast, saturation 1.1, cool shadows / warm highlights, vignette 0.26) and `renderer.antialias`; sparks (high: additive glow; low: a third of them); ambient motion (dust motes and a ±3 % key-light shimmer).
+**Graphics.** The runtime's Options › Graphics offers Auto and Custom. Auto selects a level for the device and adjusts resolution against the display’s frame budget. Custom starts from Auto’s settings and lets the player reduce expensive effects. In both modes the game uses the engine’s base level; the engine-owned effects (shadows and their size, AO, bloom, grade, anti-aliasing) are the level's own `levelSettings()`; its quality tier picks one of the browser build's art rows (`js/gfx.js`), and the level's particle budget over the tier's first level's scales the sparks (at most 4×, never past the pool). The runtime owns render scale, pixel-ratio cap, adaptive resolution and the frame-rate limit. The look: image-based light from `RoomEnvironment(renderer)` prefiltered once (each standard material takes it as its own envMap at the page's envMapIntensity) (`reflections`; the hemisphere fill drops from 0.55 to 0.2); surface detail (procedural brushed-steel colour/roughness maps on the plate, rim and bolts, fine grain on cells, clearcoat enamel, a lamp-pool workbench texture); key-light shadows; `renderer.ao` (GTAO), `renderer.bloom` (strength 0.45, threshold 1.6, so only the HDR free-marker dots (×5) and sparks (×4) bloom), `renderer.grade` (display-space S-curve contrast, saturation 1.1, cool shadows / warm highlights, vignette 0.26) and `renderer.antialias`; sparks (high: additive glow; low: a third of them); ambient motion (dust motes and a ±3 % key-light shimmer).
 
 | Tier (levels) | Reflections / detail | Meshes | Materials | Textures | Sparks per launch / win | Pool | Motes |
 |---|---|---|---|---|---|---|---|
@@ -245,7 +257,7 @@ Nine locales ship for all player-facing text: **en-US, en-GB, es-419, es-ES, de-
 
 ## 12. StarHermit integration
 
-- **Manifest** `starhermit.txt`: `name`, `description`, `owner`, `server=score-script.js`, `version=1.0.0`, `contentVersion=1`, `cover=cover.jpg`, `launch=index.html`, `engine.api=1`, `engine.entry=src/main.ts`, `engine.version=1.55.0`, `engine.minor=55`, `engine.capabilities=platform,storage,clipboard`, eight `control.*` actions with their `engine.gamepad.*` defaults.
+- **Manifest** `starhermit.txt`: `name`, `description`, `owner`, `server=score-script.js`, `version=1.0.0`, `contentVersion=1`, `cover=cover.jpg`, `launch=index.html`, `engine.api=1`, `engine.entry=src/main.ts`, `engine.version=1.58.0`, `engine.minor=58`, `engine.capabilities=platform,storage,clipboard`, eight `control.*` actions with their `engine.gamepad.*` defaults.
 - **Platform script** `score-script.js`: a practice session that accepts `{type:'result', scores}`, range-checks each score against its board and posts it.
 - **Leaderboard**: one board, `high-score` (integer, higher is better, 0–10,000,000). When signed in, every finished Journey, Daily, Challenge or Score Chase round (won, locked, timed out or resigned) post the total (`leaderboards.submitScore`), and the results card shows "Leaderboard rank: #N" (or "Score posted / not posted to the leaderboard."). Practice rounds and lessons post nothing; a guest makes no request.
 - **Identity**: `player()`; the title's account line reads "Playing as <nickname> · progress synced / saving… / cloud sync unavailable", or "Offline — progress is stored on this device." for a guest. Signing in is the runtime's: **Sign in with StarHermit** calls `requestSignIn()` (its Account dialog); in the StarHermit client the player is signed in from the start. When the session ends (`onSessionEnded`) the line and a toast read "Signed out of StarHermit — progress stays on this device." and play goes on.
@@ -268,7 +280,7 @@ Nine locales ship for all player-facing text: **en-US, en-GB, es-419, es-ES, de-
 
 ## 14. Testing and acceptance criteria
 
-`npm test` = `npm run test:unit` + `npm run test:native` (set `STARHERMIT` to the 1.55.0 runtime).
+`npm test` = `npm run test:unit` + `npm run test:native` (set `STARHERMIT` to the 1.58.0 runtime).
 
 - **Unit** (Node, no dependencies): `tests/rules.test.mjs` (deterministic replay hash for Journey 1; win after the solver's order; rejections without mutation; all 40 Journey stages, 6 Challenges, 3 Practice presets and 14 dailies solvable; Score Chase reaches wave 12; lesson fixtures solvable; save migration; serialize round-trip; tie-break order), `tests/gfx.test.mjs` (tier → preset rows, monotonic budgets, level scaling capped), `tests/i18n.test.mjs` (the nine locales; every locale has every key with the same placeholders; every literal key the TypeScript client uses exists), `tests/save.test.mjs` (a browser-build cloud save parses and merges, corrupt slots are ignored, engine saves merge on a conflict).
 - **Native** (`tests/native.mjs`): the committed web index matches the files (`npm run package` ran after the last change); `starhermit check .` with no warnings; every `tests/native/*.play` as a signed-out offscreen render check driving the real UI: `journey.play` (Play, Journey 1 cleared by keyboard in the solver's order, the results card with its flawless bonus, Next stage, the pause card, Quit to Title) and `learn.play` (Journey panel → Back to Modes → Learn, lesson 1 to the lesson card, Next lesson, a hint, Restart, Esc to the pause card, the Settings card with Captions, Close, Resign to the results card, Back to Modes).
@@ -310,9 +322,9 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 <!-- regional-localization:end -->
 
-## Engine 1.55.0
+## Engine 1.58.0
 
-Browser play uses the WebGPU-only StarHermit 1.55.0 web runtime. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses the StarHermit 1.58.0 runtime with WebGPU or WebGL 2. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
 
 Browser rendering uses the engine's asynchronous pipeline creation so newly encountered materials do not stall the page. Native play retains the engine's synchronous pipeline behavior. Startup prewarms the plate's render pipelines. Enamel sparks use native GPU particle simulation, including velocity-stretched high-tier rendering and automatic CPU fallback.
 
@@ -320,4 +332,6 @@ Higher graphics tiers use native per-object motion blur for moving pieces and ef
 
 On engine 1.53.0 and later, browser play through WebGL 2 compiles a frame's shader programs together and holds that frame until they are linked, blends skinned meshes in one pass, reuses the window pass's depth, and uses a hardware WebGL 2 context when WebGPU's adapter is software.
 
-On engine 1.55.0 (host API minor 55), slow devices get the engine's resolution and quality budget at the lowest graphics levels.
+On engine 1.57.0 and later, the engine calibrates slow mobile GPUs and keeps Auto resolution steady through stalls that reducing resolution cannot fix. Players can turn off sharing anonymous performance data in Options › Online.
+
+On engine 1.58.0 (host API minor 58), the directional key light uses contact-hardening shadows (`shadow.penumbra`) on High and Ultra graphics tiers so tile and bolt shadows stay crisp at contact with the steel plate and soften smoothly with distance.

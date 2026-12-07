@@ -39,6 +39,7 @@ import { arrowGeometry, roundedSlab } from "./geometry.js";
 export interface Piece { id: string; d: number; cells: [number, number][] }
 export interface RState { seed: number; cfg: { board: { rows: number; cols: number } }; pieces: Piece[]; bolts: [number, number][] }
 export interface REvent { type: string; piece?: string; d?: number; big?: boolean; combo?: number }
+export interface GuidePath { cells: [number, number][]; blocker: [number, number] | null; direction: [number, number] }
 export interface Palette { plate: number; plateEdge: number; cell: number; floor: number; enamel: number; enamel2: number; bolt: number; light: number; accent: number; fog: number }
 export interface Theme { id: string; palette: Palette }
 export interface Look {
@@ -214,8 +215,10 @@ const envGroup = new Group();
 const boardGroup = new Group();
 const pieceGroup = new Group();
 const selGroup = new Group();
+const guideGroup = new Group();
+const hintGroup = new Group();
 const root = new Group();
-root.add(envGroup, boardGroup, pieceGroup, selGroup);
+root.add(envGroup, boardGroup, pieceGroup, selGroup, guideGroup, hintGroup);
 
 const KEY_BASE = 2.6;
 const keyLight = new DirectionalLight(0xffe0b0, KEY_BASE);
@@ -253,7 +256,7 @@ let freeDots = new Map<string, Mesh>();
 let boltMeshes: Group[] = [];
 const cellPos = new Map<string, Vector3>();
 let curState: RState | null = null;
-let hintMeshes: Mesh[] = [];
+let hintOverlay: { piece: string; paths: GuidePath[] } | null = null;
 let boardDims = { w: 6, h: 6 };
 let clockT = 0;
 let pulseT = 0;
@@ -396,8 +399,8 @@ export function buildBoard(state: RState): void {
   clear(pieceGroup);
   pieceMeshes = new Map();
   clear(selGroup);
+  clearGuide();
   freeDots = new Map();
-  hintMeshes = [];
   boltMeshes = [];
   clear(boardGroup);
   for (const g of boardGeos.splice(0)) g.dispose();
@@ -450,6 +453,7 @@ export function buildBoard(state: RState): void {
   }
 
   for (const piece of state.pieces) placePiece(piece, true);
+  drawHint();
   buildEnv();
   fitShadow();
   if (!cursorRing) {
@@ -485,9 +489,9 @@ function makePieceMesh(piece: Piece): Group {
   if (big) { // second chevron reinforces the span
     const arrow2 = new Mesh(g.arrowBig, mats.chevron!);
     arrow2.rotation.y = DIR_ROTY[piece.d]!;
-    const off = DIRV[piece.d]!.clone().multiplyScalar(-0.5);
-    arrow.position.copy(off.clone().multiplyScalar(0.45)); arrow.position.y = 0.2;
-    arrow2.position.copy(off.multiplyScalar(-0.45)); arrow2.position.y = 0.2;
+    const axis = horiz ? new Vector3(1, 0, 0) : new Vector3(0, 0, 1);
+    arrow.position.copy(axis.clone().multiplyScalar(0.225)); arrow.position.y = 0.2;
+    arrow2.position.copy(axis.multiplyScalar(-0.225)); arrow2.position.y = 0.2;
     grp.add(arrow2);
   }
   grp.userData.pieceId = piece.id;
@@ -608,22 +612,116 @@ function updateFreeMarkers(ids: string[]): void {
 }
 
 // ---------- hint / cursor ----------
-export function setHint(pieceId: string): void {
-  clearHint();
-  const e = pieceMeshes.get(pieceId);
-  if (!e || !geos) return;
-  const ring = new Mesh(geos.marker, new MeshBasicMaterial({ color: 0x7fb0ff, transparent: true, opacity: 0.95, side: DoubleSide, depthWrite: false }));
-  ring.rotation.x = -PI / 2;
-  ring.position.copy(e.group.position);
-  ring.position.y = PLATE_TOP + 0.02;
-  if (e.big) ring.scale.setScalar(1.6);
-  ring.noAO = true;
-  selGroup.add(ring);
-  hintMeshes.push(ring);
+let hintArt: { box: BoxGeometry; ring: RingGeometry; outline: MeshBasicMaterial; fill: MeshBasicMaterial } | null = null;
+export function setHint(piece: string, paths: GuidePath[]): void {
+  hintOverlay = { piece, paths };
+  drawHint();
 }
 export function clearHint(): void {
-  for (const m of hintMeshes) { selGroup.remove(m); m.material.dispose(); }
-  hintMeshes = [];
+  hintOverlay = null;
+  clear(hintGroup);
+}
+
+function drawHint(): void {
+  clear(hintGroup);
+  const hint = hintOverlay;
+  const piece = hint && curState?.pieces.find(({ id }) => id === hint.piece);
+  if (!hint || !piece) return;
+  const { box, ring, outline, fill } = hintArt ??= {
+    box: new BoxGeometry(1, 1, 1),
+    ring: new RingGeometry(0.39, 0.51, 32),
+    outline: new MeshBasicMaterial({ color: 0x153249, side: DoubleSide, depthTest: false, depthWrite: false, toneMapped: false }),
+    fill: new MeshBasicMaterial({ color: 0x91ffef, side: DoubleSide, depthTest: false, depthWrite: false, toneMapped: false }),
+  };
+  const height = PLATE_TOP + 0.32;
+  function stroke(x1: number, z1: number, x2: number, z2: number): void {
+    const length = Math.hypot(x2 - x1, z2 - z1);
+    for (const [material, width, order] of [[outline, 0.20, 12], [fill, 0.11, 13]] as const) {
+      const bar = new Mesh(box, material);
+      bar.position.set((x1 + x2) / 2, height, (z1 + z2) / 2);
+      bar.rotation.y = Math.atan2(x2 - x1, z2 - z1);
+      bar.scale.set(width, 0.025, length + width / 2);
+      bar.noAO = true;
+      bar.renderOrder = order;
+      hintGroup.add(bar);
+    }
+  }
+  const arrowCells = new Set(piece.cells.map(([row, col]) => cellKey(row, col)));
+  const laneEnds = new Set<string>();
+  for (const { cells, blocker, direction: [dr, dc] } of hint.paths) {
+    if (blocker || !cells.length) continue;
+    const edge = cells[cells.length - 1]!;
+    const key = cellKey(...edge);
+    if (laneEnds.has(key)) continue;
+    laneEnds.add(key);
+    const last = cellPos.get(key);
+    if (!last) continue;
+    const firstOpen = cells.find((cell) => !arrowCells.has(cellKey(...cell)));
+    const first = firstOpen && cellPos.get(cellKey(...firstOpen));
+    const startX = first ? first.x - dc * 0.42 : last.x + dc * 0.52;
+    const startZ = first ? first.z - dr * 0.42 : last.z + dr * 0.52;
+    const tipX = last.x + dc * 0.73, tipZ = last.z + dr * 0.73;
+    stroke(startX, startZ, tipX, tipZ);
+    for (const side of [-1, 1]) {
+      stroke(tipX - dc * 0.23 + dr * side * 0.15, tipZ - dr * 0.23 - dc * side * 0.15, tipX, tipZ);
+    }
+  }
+  for (const [row, col] of piece.cells) {
+    const cell = cellPos.get(cellKey(row, col));
+    if (!cell) continue;
+    for (const [material, scale, order] of [[outline, 1.08, 14], [fill, 1, 15]] as const) {
+      const mark = new Mesh(ring, material);
+      mark.rotation.x = -PI / 2;
+      mark.position.set(cell.x, height, cell.z);
+      mark.scale.setScalar(scale);
+      mark.noAO = true;
+      mark.renderOrder = order;
+      hintGroup.add(mark);
+    }
+  }
+}
+let guideBox: BoxGeometry | null = null;
+let guideRing: RingGeometry | null = null;
+let guideOpen: MeshBasicMaterial | null = null;
+let guideBlocked: MeshBasicMaterial | null = null;
+
+export function clearGuide(): void { clear(guideGroup); }
+
+export function setGuide(paths: GuidePath[]): void {
+  clearGuide();
+  guideBox ??= new BoxGeometry(1, 1, 1);
+  guideRing ??= new RingGeometry(0.34, 0.44, 24);
+  guideOpen ??= new MeshBasicMaterial({ color: 0x68f8f0, transparent: true, opacity: 0.9, depthWrite: false });
+  guideBlocked ??= new MeshBasicMaterial({ color: 0xff951f, transparent: true, opacity: 0.95, depthWrite: false });
+  const segments = new Map<string, { r: number; c: number; vertical: boolean; blocked: boolean; hit: boolean }>();
+  for (const path of paths) {
+    let blocked = false;
+    for (const [r, c] of path.cells) {
+      const key = cellKey(r, c);
+      const hit = path.blocker?.[0] === r && path.blocker[1] === c;
+      blocked ||= hit;
+      const previous = segments.get(key);
+      segments.set(key, { r, c, vertical: path.direction[0] !== 0, blocked: blocked || !!previous?.blocked, hit: hit || !!previous?.hit });
+    }
+  }
+  for (const { r, c, vertical, blocked, hit } of segments.values()) {
+    const pos = cellPos.get(cellKey(r, c));
+    if (!pos) continue;
+    const mark = new Mesh(guideBox, blocked ? guideBlocked : guideOpen);
+    mark.scale.set(vertical ? 0.11 : CELL * 0.86, 0.024, vertical ? CELL * 0.86 : 0.11);
+    mark.position.copy(pos);
+    mark.position.y += 0.63;
+    mark.noAO = true;
+    guideGroup.add(mark);
+    if (hit) {
+      const ring = new Mesh(guideRing, guideBlocked);
+      ring.rotation.x = -PI / 2;
+      ring.position.copy(mark.position);
+      ring.position.y += 0.02;
+      ring.noAO = true;
+      guideGroup.add(ring);
+    }
+  }
 }
 /** The keyboard / gamepad focus ring on a cell [r, c], or none. */
 export function setCursor(cell: [number, number] | null): void {
@@ -637,6 +735,7 @@ export function setCursor(cell: [number, number] | null): void {
 
 // ---------- picking ----------
 const raycaster = new Raycaster();
+const arrowProjection = new Vector3();
 /** The piece under a window pixel (one still in the state; not mid-flight), or null. */
 export function pickPiece(x: number, y: number): string | null {
   if (!renderer.camera) return null;
@@ -649,6 +748,20 @@ export function pickPiece(x: number, y: number): string | null {
     if (id && pieceMeshes.has(id)) return id;
   }
   return null;
+}
+
+/** The center of a live arrow in window pixels, for the engine's named UI target. */
+export function arrowTarget(pieceId: string, width: number, height: number, scale: number) {
+  const mesh = pieceMeshes.get(pieceId);
+  if (!mesh) return null;
+  const p = arrowProjection.copy(mesh.group.position);
+  p.y += 0.17;
+  p.project(camera);
+  const x = (p.x + 1) * width / 2;
+  const y = (1 - p.y) * height / 2;
+  const radius = 10 * scale;
+  if (!(p.z > -1 && p.z < 1 && x >= radius && x <= width - radius && y >= radius && y <= height - radius)) return null;
+  return { x: x - radius, y: y - radius, width: radius * 2, height: radius * 2 };
 }
 
 // ---------- the camera ----------
@@ -751,6 +864,7 @@ export function applyLook(next: Look): void {
   renderer.shadowMap.type = PCFSoftShadowMap;
   keyLight.castShadow = shadows;
   if (shadows) keyLight.shadow.mapSize = next.shadows; // the game sets it, the engine doesn't hold it to the level (minor 23+)
+  keyLight.shadow.penumbra = shadows && (next.preset === "high" || next.preset === "ultra") ? { angle: 2.2, maxRadius: 0.45 } : null;
   if (next.reflections === "on") {
     buildEnvironment();
     scene.environment = envTex;

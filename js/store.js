@@ -33,6 +33,7 @@
       tutorialDone: {},        // lessonId -> true
       journeyStars: {},        // levelId -> 0..3
       journeyBest: {},         // levelId -> score
+      collectionDone: {},      // board number -> true
       challengeBest: {},       // challengeId -> score
       dailiesDone: {},         // dateStr -> score
       endlessBest: 0,
@@ -59,6 +60,7 @@
     // nested objects merge field-by-field so a partial older save can
     // never leave counters undefined (which would turn into NaN)
     doc.progress = Object.assign(dp, prev);
+    doc.progress.collectionDone = Object.assign({}, prev.collectionDone);
     doc.progress.stats = Object.assign({ rounds: 0, wins: 0, exits: 0, bestCombo: 0, flawlessWins: 0, playMs: 0 },
       prev.stats || {});
     doc.progress.cosmetics = Object.assign({ theme: 'foundry' }, prev.cosmetics || {});
@@ -117,7 +119,7 @@
       for (k in b) m[k] = typeof b[k] === 'number' && typeof m[k] === 'number' ? Math.max(m[k], b[k]) : (m[k] || b[k]);
       return m;
     }
-    ['tutorialDone', 'journeyStars', 'journeyBest', 'challengeBest', 'dailiesDone'].forEach(function (k) {
+    ['tutorialDone', 'journeyStars', 'journeyBest', 'collectionDone', 'challengeBest', 'dailiesDone'].forEach(function (k) {
       out.progress[k] = maxMap(rp[k] || {}, lp[k] || {});
     });
     // achievements keep the earliest unlock time

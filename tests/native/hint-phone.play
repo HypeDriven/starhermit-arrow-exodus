@@ -1,0 +1,45 @@
+# viewport 390x844
+# Follow a persistent hint on the board, then launch directly from the HUD.
+until 600 Arrow Exodus
+frames 45
+touch =Journey
+until 120 =Begin Journey
+touch =Begin Journey
+until 180 Journey 1 — First Flight
+frames 30
+touch Hint
+until 90 Clear lane at row 1, column 4.
+expect Score 0 · 5 arrows left · 0 mistakes
+save hint-phone
+frames 210
+expect Clear lane at row 1, column 4.
+expect Launch highlighted arrow
+save hint-phone-waited
+touch =Text board
+until 90 Lane clear.
+expect Arrow at row 1, column 4
+expect Blocked at row
+save text-board
+touch Arrow at row 1, column 4 ·
+until 120 4 arrows left
+touch =Close
+until 150 Score 100 · 4 arrows left · 0 mistakes
+touch =Hint
+until 90 Clear lane at row 1, column 3.
+save hint-phone-new-lane
+touch =Launch highlighted arrow
+until 150 Score 225 · 3 arrows left · 0 mistakes
+frames 20
+touch =Arrow at row 1, column 2
+until 150 Score 375 · 2 arrows left · 0 mistakes
+frames 20
+touch =Arrow at row 2, column 3
+until 150 Score 550 · 1 arrow left · 0 mistakes
+frames 20
+touch =Arrow at row 1, column 1
+until 150 Plate cleared!
+expect Flawless bonus
+expect Next stage
+save text-board-result
+touch =Next stage
+until 150 Journey 2 — Cross Traffic

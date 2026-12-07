@@ -22,6 +22,7 @@ import { copyInvite, displayName, signedIn } from "./online.js";
 import * as render from "./render.js";
 import { gameSettings, progress, setGameSetting, syncStatus } from "./save.js";
 import { look } from "./look.js";
+import { bandSummary, BOARD_BANDS, BOARD_COUNT, BOARDS_PER_BAND, BOARDS_PER_PAGE } from "./collection.js";
 
 // -- helpers ------------------------------------------------------------------------------
 interface View { w: number; h: number; s: number; narrow: boolean; short: boolean; phoneTitle: boolean }
@@ -132,11 +133,13 @@ function titleScreen(v: View): void {
           const list: Btn[] = [
             { id: "btn-daily", text: t("dailyChallenge"), act: game.startDaily },
             { id: "btn-journey", text: t("journey"), act: () => game.showScreen("journey-info") },
+            { id: "btn-collection", text: t("collection.title"), act: game.openCollection },
             { id: "btn-profile", text: t("profile"), act: () => game.showScreen("profile-info") },
             { id: "btn-settings", text: t("settings"), act: () => { app.settings = true; } },
           ];
           if (signedIn()) list.push({ id: "btn-invite", text: t("starhermit.invite"), act: invite });
           else list.push({ id: "btn-sign-in", text: t("starhermit.signIn"), act: signIn });
+          list.push({ id: "btn-trophies", text: t("daily.trophies", null, "Daily trophies"), act: game.openTrophies });
           const blur = q.preset === "high" || q.preset === "ultra";
           ui.grid("menu-secondary", () => {
             list.forEach((b, i) => {
@@ -199,11 +202,90 @@ function modesScreen(v: View): void {
       ["mode-daily", "modes.daily", game.startDaily],
       ["mode-practice", "modes.practice", () => game.showScreen("practice-info")],
       ["mode-challenge", "modes.challenge", () => game.showScreen("challenge-info")],
+      ["mode-collection", "collection.title", game.openCollection],
       ["mode-score", "modes.score", () => game.showScreen("score-chase-info")],
+      ["mode-trophies", "daily.trophies", game.openTrophies],
     ];
     ui.column("mode-list", () => {
       for (const [id, key, fn] of items) if (button(id, t(key), ["btn", "btn-list"], inner)) act(fn);
     }, { spacing: 10 });
+  });
+}
+
+function collectionScreen(v: View): void {
+  const done = progress().collectionDone;
+  const totalDone = Object.values(done).filter(Boolean).length;
+  const pageCount = BOARDS_PER_BAND / BOARDS_PER_PAGE;
+  page(v, "collection", (inner) => {
+    heading(t("collection.title"), inner);
+    para(t("collection.progress", { done: totalDone, total: BOARD_COUNT }), inner, "small");
+    if (totalDone < BOARD_COUNT && button("collection-continue", t("collection.continue"), ["btn", "btn.primary"], inner)) act(game.continueCollection);
+    const selectWidth = Math.min(inner, 230);
+    ui.row("collection-select", () => {
+      const difficulty = t("collection.difficulty");
+      const bands = Array.from({ length: BOARD_BANDS }, (_, band) => t("collection.band", { n: band + 1 }));
+      const band = ui.style({ width: selectWidth }).id("collection-band").select(difficulty, app.collectionBand, bands);
+      if (band !== app.collectionBand) game.selectCollectionRange(band, 0);
+      const base = app.collectionBand * BOARDS_PER_BAND;
+      const ranges = Array.from({ length: pageCount }, (_, page) => {
+        const start = base + page * BOARDS_PER_PAGE;
+        return `${start + 1}–${start + BOARDS_PER_PAGE}`;
+      });
+      const page = ui.style({ width: selectWidth }).id("collection-page").select(
+        t("collection.range"), app.collectionPage, ranges);
+      game.selectCollectionRange(band, page);
+    }, { width: inner, wrap: true, gap: 8 });
+    const band = bandSummary(app.collectionBand);
+    const name = t("collection.band", { n: app.collectionBand + 1 });
+    const stats = t("pi.line", { name, rows: band.rows, cols: band.cols, arrows: band.arrows });
+    para(stats + (band.bolts ? t("pi.bolts", { n: band.bolts }) : "") + (band.bigs ? t("pi.bigs", { n: band.bigs }) : ""), inner);
+    const start = app.collectionBand * BOARDS_PER_BAND + app.collectionPage * BOARDS_PER_PAGE;
+    const gap = 8;
+    const columns = clamp(Math.floor((inner + gap) / 122), 2, 5);
+    const cell = (inner - gap * (columns - 1)) / columns;
+    ui.grid(t("collection.title"), () => {
+      for (let i = start; i < start + BOARDS_PER_PAGE; i++) {
+        const n = i + 1;
+        const label = done[String(n)] ? t("collection.cleared", { n }) : t("collection.board", { n });
+        if (button(`collection-board-${n}`, label, ["btn", "wide"], cell)) act(() => game.startCollectionBoard(i));
+      }
+    }, { columns, gap, width: inner });
+    back("collection-back", inner);
+  });
+}
+
+function trophyScreen(v: View): void {
+  const month = app.month;
+  const today = game.Content.utcDateString();
+  const first = new Date(month + "-01T00:00:00Z");
+  const end = new Date(first);
+  end.setUTCMonth(end.getUTCMonth() + 1);
+  const total = Math.round((end.getTime() - first.getTime()) / 86400000);
+  const record = progress().dailiesDone;
+  const days = Array.from({ length: total }, (_, i) => month + "-" + String(i + 1).padStart(2, "0"));
+  const available = days.filter((day) => day <= today);
+  const count = available.filter((day) => record[day] != null).length;
+  page(v, "daily-trophies", (inner) => {
+    heading(t("daily.trophies", null, "Daily trophies"), inner);
+    para(month + " · " + t("daily.trophyCount", { won: count, total: available.length }, "{won} of {total} trophies"), inner);
+    const half = (inner - 10) / 2;
+    ui.row("trophy-months", () => {
+      if (button("previous-month", t("daily.previousMonth", null, "Previous month"), ["btn"], half)) act(() => game.changeTrophyMonth(-1));
+      if (month < today.slice(0, 7)) {
+        if (button("next-month", t("daily.nextMonth", null, "Next month"), ["btn"], half)) act(() => game.changeTrophyMonth(1));
+      }
+    }, { width: inner, spacing: 10 });
+    const cols = inner >= 360 ? 7 : 5;
+    const width = (inner - (cols - 1) * 5) / cols;
+    ui.grid("trophy-days", () => {
+      for (const [index, day] of days.entries()) {
+        const complete = record[day] != null;
+        const face = String(index + 1) + (complete ? " ★" : "");
+        if (day > today) { para(face, width, "muted"); continue; }
+        if (button("trophy-" + day, face, [complete ? "menu-secondary" : "btn"], width)) act(() => game.startDailyOn(day));
+      }
+    }, { columns: cols, gap: 5, width: inner });
+    if (button("trophy-back", t("backModes"), ["btn"], inner)) act(() => game.showScreen("modes"));
   });
 }
 
@@ -247,6 +329,14 @@ function challengeInfo(v: View): void {
         para(intro, side ? inner - bw - 10 : inner, "muted", "small");
       }, { spacing: side ? 10 : 4, align: side ? "center" : "start" });
     }
+    heading(t("oneTry", null, "One-try boards"), inner);
+    para(t("oneTry.rule", null, "A blocked arrow resets the board."), inner, "muted");
+    para(t("guide.instruction", null, "Hold an arrow to preview its lane."), inner, "muted");
+    for (const board of Content.ONE_TRY) {
+      const best = p.challengeBest[board.id];
+      const label = game.challengeName(board) + (best ? t("ci.best", { n: best }) : "");
+      if (button(board.id, label, ["btn"], inner)) act(() => game.startChallenge(board));
+    }
     back("btn-back", inner);
   });
 }
@@ -277,17 +367,20 @@ function profileInfo(v: View): void {
 function hudActions(): Btn[] {
   const r = round!;
   const list: Btn[] = [];
-  if (r.cfg.mechanics?.hint) list.push({ id: "btn-hint", text: withKey("hud.hint", "hint"), act: game.hint });
+  if (r.cfg.mechanics?.hint) list.push(app.hint
+    ? { id: "btn-hint", text: t("hint.launch"), primary: true, act: game.launchHint }
+    : { id: "btn-hint", text: withKey("hud.hint", "hint"), act: game.hint });
   if (r.cfg.mechanics?.undo) list.push({ id: "btn-undo", text: withKey("hud.undo", "undo"), act: game.undo });
   list.push({ id: "btn-restart", text: t("restart"), act: game.restart });
   list.push({ id: "btn-pause", text: withKey("hud.pause", "pause"), act: game.pause });
+  list.push({ id: "btn-text-board", text: t("board.text"), act: () => { app.textBoard = true; } });
   return list;
 }
 
 function playScreen(v: View): void {
   const r = round!;
   const f = frame();
-  const caption = app.caption ? t(app.caption.key) : "";
+  const caption = game.hintText() || (app.caption ? t(app.caption.key) : "");
   const pad = v.narrow ? 14 : v.short ? 12 : 24;
   let frameRect: { x: number; y: number; w: number; h: number };
   if (v.short) {
@@ -301,7 +394,7 @@ function playScreen(v: View): void {
       ui.style(__l10nStyle("caption-line")).id("caption-line").paragraph(caption || " ", sideW);
       ui.style(__l10nStyle("hud-status")).id("hud-status").paragraph(game.hudStatus(), sideW);
       ui.column("hud-actions", () => {
-        for (const b of hudActions()) if (button(b.id, b.text, ["btn", "wide"], sideW)) act(b.act);
+        for (const b of hudActions()) if (button(b.id, b.text, ["btn", "wide", b.primary && "btn.primary"], sideW)) act(b.act);
       }, { spacing: 6, width: sideW, align: "stretch" });
     }, { spacing: 6, width: sideW });
     frameRect = { x: left.x + left.width, y: 0, w: right.x - (left.x + left.width), h: f.height };
@@ -327,10 +420,43 @@ function playScreen(v: View): void {
     const x1 = cx + Math.min(frameRect.w, Math.max(side, frameRect.w * 0.5)) / 2;
     const y0 = cy - side / 2, y1 = cy + side / 2;
     render.frameBoard({ x0: (x0 / f.width) * 2 - 1, x1: (x1 / f.width) * 2 - 1, y1: 1 - (y0 / f.height) * 2, y0: 1 - (y1 / f.height) * 2 }, f.width / f.height);
+    if (!r.over && !r.state.terminal && !app.overlay && !app.settings && !app.textBoard) {
+      for (const piece of r.state.pieces) {
+        const rect = render.arrowTarget(piece.id, f.width, f.height, v.s);
+        const cell = piece.cells[0];
+        if (!rect || !cell) continue;
+        ui.id(`arrow-${piece.id}`).target(t("board.arrow", { row: cell[0] + 1, col: cell[1] + 1 }), rect, { role: "button" });
+      }
+    }
   }
 }
 
 // -- cards ------------------------------------------------------------------------------------
+const arrowDirections = ["↑", "→", "↓", "←"];
+function textBoard(v: View): void {
+  const st = round!.state;
+  const close = (): void => { app.textBoard = false; };
+  const pieces = st.pieces.flatMap(piece => {
+    const cell = piece.cells[0];
+    return cell ? [{ piece, row: cell[0] + 1, col: cell[1] + 1 }] : [];
+  }).sort((a, b) => a.row - b.row || a.col - b.col);
+  card("text-board", t("board.text"), v, inner => {
+    if (button("close-text-board", t("close"), ["btn"], inner)) act(close);
+    para(game.hudStatus(), inner);
+    for (const { piece, row, col } of pieces) {
+      const blocker = game.Rules.laneGuide(st, piece.id).find(path => path.blocker)?.blocker;
+      const lane = blocker
+        ? t("guide.blocked", { row: blocker[0] + 1, col: blocker[1] + 1 })
+        : t("guide.clear");
+      const label = [t("board.arrow", { row, col }), arrowDirections[piece.d], lane].join(" · ");
+      const activated = ui.style(...__l10nStyle(["btn", "btn-list", "wide"])).id(`text-arrow-${piece.id}`).button(label, {
+        content: () => ui.style(__l10nStyle({ text: { align: "start" } })).paragraph(label, inner - 36),
+      });
+      if (activated) act(() => game.tapPiece(piece.id));
+    }
+  }, close);
+}
+
 function pauseCard(v: View): void {
   card("pause", t("paused"), v, (inner) => {
     buttonRows("pause-actions", [
@@ -338,7 +464,9 @@ function pauseCard(v: View): void {
       { id: "btn-restart-p", text: t("restart"), act: game.restart },
       { id: "btn-settings-p", text: t("settings"), act: () => { app.settings = true; } },
       { id: "btn-resign", text: t("resign"), act: game.resign },
-      { id: "btn-quit", text: t("quitTitle"), act: game.quitToTitle },
+      round?.ctx.kind === "collection"
+        ? { id: "btn-quit", text: t("collection.title"), act: game.openCollection }
+        : { id: "btn-quit", text: t("quitTitle"), act: game.quitToTitle },
     ], inner, 10, "start");
   }, game.resume);
 }
@@ -361,8 +489,14 @@ let resultsFocusFor: unknown = null;
 function resultsCard(v: View): void {
   const r = round!;
   const st = r.state;
-  if (resultsFocusFor !== st) { resultsFocusFor = st; ui.setFocus("btn-replay"); }
   const won = !!(st.terminal && st.terminal.won);
+  const nextCollectionBoard = r.ctx.kind === "collection" && won && r.ctx.index! + 1 < BOARD_COUNT;
+  const nextJourneyStage = r.ctx.kind === "journey" && won && r.ctx.index! + 1 < Content.JOURNEY.length;
+  const nextLabel = nextCollectionBoard ? "collection.next" : nextJourneyStage ? "nextStage" : null;
+  if (resultsFocusFor !== st) {
+    resultsFocusFor = st;
+    ui.setFocus(nextLabel ? "btn-next" : "btn-replay");
+  }
   const cls = won ? "art-cleared" : st.terminal && st.terminal.reason === game.Rules.TERMINAL.LOCKED ? "art-locked" : null;
   // The dialog's title is the headline (a dialog always draws its title first), the art under it.
   card("results", game.terminalHeadline(st), v, (inner) => {
@@ -370,8 +504,11 @@ function resultsCard(v: View): void {
     scoreLines(game.scoreBreakdown(st), inner);
     const lb = game.leaderboardLine();
     if (lb) ui.style(__l10nStyle("small"), __l10nStyle("text")).id("results-lb").paragraph(lb, inner);
-    const list: Btn[] = [{ id: "btn-replay", text: t("replay"), primary: true, act: game.restart }];
-    if (r.ctx.kind === "journey" && won && r.ctx.index! + 1 < Content.JOURNEY.length) list.push({ id: "btn-next", text: t("nextStage"), act: game.next });
+    const list: Btn[] = [];
+    if (nextLabel) list.push({ id: "btn-next", text: t(nextLabel), primary: true, act: game.next });
+    list.push({ id: "btn-replay", text: t("replay"), primary: !nextLabel, act: game.restart });
+    if (r.ctx.kind === "collection") list.push({ id: "btn-results-collection", text: t("collection.title"), act: game.openCollection });
+    if (r.ctx.kind === "daily") list.push({ id: "btn-results-trophies", text: t("daily.trophies"), act: game.openTrophies });
     list.push({ id: "btn-results-modes", text: t("backModes"), act: game.toModes });
     list.push({ id: "btn-results-title", text: t("titleBtn"), act: game.quitToTitle });
     buttonRows("results-actions", list, inner, 10, "start");
@@ -430,19 +567,24 @@ export function buildUi(): void {
       case "title": titleScreen(v); break;
       case "modes": modesScreen(v); break;
       case "journey-info": journeyInfo(v); break;
+      case "collection": collectionScreen(v); break;
       case "practice-info": practiceInfo(v); break;
       case "challenge-info": challengeInfo(v); break;
+      case "daily-trophies": trophyScreen(v); break;
       case "score-chase-info": scoreChaseInfo(v); break;
       case "profile-info": profileInfo(v); break;
-      case "play": if (round) playScreen(v); break;
+      case "play":
+        if (round && app.overlay !== "results" && (!app.textBoard || app.overlay || round.over)) playScreen(v);
+        break;
     }
     if (app.settings) settingsCard(v);
     else if (app.screen === "play" && round) {
       if (app.overlay === "pause") pauseCard(v);
       else if (app.overlay === "results") resultsCard(v);
       else if (app.overlay === "lesson") lessonCard(v);
+      else if (app.textBoard && !round.over) textBoard(v);
     }
-    if (!app.settings && app.overlay === null) openedAt.clear();
+    if (!app.settings && app.overlay === null && !app.textBoard) openedAt.clear();
   });
   // Back (Escape / East) on the menu screens: the screen's back button.
   if (!app.settings && app.screen !== "play" && app.screen !== "title" && ui.back()) {

@@ -31,7 +31,6 @@
   var PERFECT_BONUS = 500;   // win bonus for zero mistakes
   var TIME_PT_PER_SEC = 5;   // win bonus per second under par
   var WAVE_BONUS = 300;      // endless: bonus per cleared wave
-  var SOLVE_NODE_CAP = 250000; // solver guard against pathological boards
 
   var DIRS = [[-1, 0], [0, 1], [1, 0], [0, -1]]; // up right down left
   var DIR_NAMES = ['up', 'right', 'down', 'left'];
@@ -117,6 +116,23 @@
     return !laneBlocker(state, occ, piece);
   }
 
+  function laneGuide(state, pieceId) {
+    var piece = findPiece(state, pieceId);
+    if (!piece) return [];
+    var occ = buildOccupancy(state);
+    var rows = state.cfg.board.rows, cols = state.cfg.board.cols;
+    var dr = DIRS[piece.d][0], dc = DIRS[piece.d][1];
+    return piece.cells.map(function (start) {
+      var cells = [], blocker = null;
+      for (var r = start[0], c = start[1]; r >= 0 && r < rows && c >= 0 && c < cols; r += dr, c += dc) {
+        var other = occ[cellKey(r, c)];
+        if (!blocker && other && other !== pieceId) blocker = [r, c];
+        cells.push([r, c]);
+      }
+      return { cells: cells, blocker: blocker, direction: [dr, dc] };
+    });
+  }
+
   // ---------- legality ----------
 
   function checkExit(state, pieceId) {
@@ -138,57 +154,20 @@
   }
 
   // ---------- solver (shared by generation, validation, and hints) ----------
-  // Depth-first search over removal orders with subset memoization and a
-  // node-visit cap. Returns an ordered list of piece ids, or null.
+  // Removing an arrow only clears cells. Taking any available exit cannot
+  // prevent another exit, so the first clear arrow is always safe to take.
   function solve(state) {
-    var rows = state.cfg.board.rows, cols = state.cfg.board.cols;
-    var boltOcc = {};
-    for (var i = 0; i < state.bolts.length; i++) boltOcc[cellKey(state.bolts[i][0], state.bolts[i][1])] = true;
-    var pieces = state.pieces.map(function (p) { return { id: p.id, d: p.d, cells: p.cells }; });
-    var memo = {};
-    var nodes = 0;
-
-    function freeWith(p, remaining) {
-      var dr = DIRS[p.d][0], dc = DIRS[p.d][1];
-      for (var i = 0; i < p.cells.length; i++) {
-        var r = p.cells[i][0] + dr, c = p.cells[i][1] + dc;
-        while (r >= 0 && r < rows && c >= 0 && c < cols) {
-          var own = false;
-          for (var j = 0; j < p.cells.length; j++)
-            if (p.cells[j][0] === r && p.cells[j][1] === c) { own = true; break; }
-          if (!own && (boltOcc[cellKey(r, c)] || remaining[cellKey(r, c)])) return false;
-          r += dr; c += dc;
-        }
-      }
-      return true;
+    var occupancy = buildOccupancy(state);
+    var pieces = state.pieces.slice();
+    var order = [];
+    while (pieces.length) {
+      var index = pieces.findIndex(function (piece) { return pieceIsFree(state, occupancy, piece); });
+      if (index === -1) return null;
+      var next = pieces.splice(index, 1)[0];
+      order.push(next.id);
+      next.cells.forEach(function (cell) { delete occupancy[cellKey(cell[0], cell[1])]; });
     }
-
-    function dfs(remaining, count) {
-      if (count === 0) return [];
-      if (++nodes > SOLVE_NODE_CAP) return null;
-      var key = Object.keys(remaining).sort().join('|');
-      if (memo[key]) return null;
-      for (var i = 0; i < pieces.length; i++) {
-        var p = pieces[i];
-        var occCells = true;
-        for (var j = 0; j < p.cells.length; j++)
-          if (!remaining[cellKey(p.cells[j][0], p.cells[j][1])]) { occCells = false; break; }
-        if (!occCells) continue; // already removed
-        if (!freeWith(p, remaining)) continue;
-        for (j = 0; j < p.cells.length; j++) delete remaining[cellKey(p.cells[j][0], p.cells[j][1])];
-        var sub = dfs(remaining, count - 1);
-        for (j = 0; j < p.cells.length; j++) remaining[cellKey(p.cells[j][0], p.cells[j][1])] = true;
-        if (sub) return [p.id].concat(sub);
-      }
-      memo[key] = true;
-      return null;
-    }
-
-    var remaining = {};
-    for (var i = 0; i < pieces.length; i++)
-      for (var j = 0; j < pieces[i].cells.length; j++)
-        remaining[cellKey(pieces[i].cells[j][0], pieces[i].cells[j][1])] = true;
-    return dfs(remaining, pieces.length);
+    return order;
   }
 
   // ---------- board generation ----------
@@ -457,6 +436,11 @@
     if (cmd.type === 'probe' && !blocker) {
       return { ok: false, reason: INVALID.NOT_BLOCKED, state: state, events: [] };
     }
+    if (cmd.type === 'probe' && state.cfg.oneTry) {
+      var reset = createGame(state.cfg);
+      reset.events = [{ type: 'reset' }];
+      return { ok: true, state: reset, events: reset.events };
+    }
 
     var s = clone(state);
     s.events = [];
@@ -577,6 +561,7 @@
     findPiece: findPiece,
     buildOccupancy: buildOccupancy,
     laneBlocker: laneBlocker,
+    laneGuide: laneGuide,
     generateBoard: generateBoard,
     hashState: hashState,
     stableStringify: stableStringify,

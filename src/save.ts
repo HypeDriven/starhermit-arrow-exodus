@@ -13,7 +13,7 @@
 // migrated (theme, captions) or dropped (volumes, mute, graphics, reduced
 // motion, contrast and text size are the runtime's Options now) and removed.
 import type { JsonValue } from "starhermit:engine";
-import { saves, settings } from "starhermit:storage";
+import { saves, settings, storage } from "starhermit:storage";
 import { loadClassic } from "starhermit:script";
 
 loadClassic("js/rng.js");
@@ -23,6 +23,7 @@ export interface Progress {
   tutorialDone: Record<string, boolean>;
   journeyStars: Record<string, number>;
   journeyBest: Record<string, number>;
+  collectionDone: Record<string, boolean>;
   challengeBest: Record<string, number>;
   dailiesDone: Record<string, number>;
   endlessBest: number;
@@ -59,6 +60,16 @@ export function onProgressChange(fn: () => void): void { changeListeners.add(fn)
 function changed(): void { for (const fn of changeListeners) fn(); }
 
 export function progress(): Progress { return doc.progress; }
+
+export function collectionRange(): number {
+  try { return Number(storage.getText("collection.range") ?? "0"); }
+  catch { return 0; }
+}
+
+export function saveCollectionRange(page: number): void {
+  try { storage.set("collection.range", String(page)); }
+  catch (e) { console.warn(`collection range: ${String(e)}`); }
+}
 
 /** Saves the document (on the device at once; the account debounced). */
 export function persist(): void {

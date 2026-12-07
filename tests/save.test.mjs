@@ -49,3 +49,13 @@ test('engine saves ({ v, progress }) merge on a conflict', () => {
   assert.equal(m.progress.tutorialDone.t1, true);
   assert.equal(S.mergeDocs(null, docOf(b)).progress.tutorialDone.t1, true);
 });
+
+test('collection clears merge independently of Journey and older saves start with an empty collection', () => {
+  const old = docOf({ v: 1, progress: { journeyStars: { j01: 3 } } });
+  same(old.progress.collectionDone, {});
+  const a = { v: 1, progress: { collectionDone: { '1': true } } };
+  const b = { v: 1, progress: { collectionDone: { '2000': true }, journeyStars: old.progress.journeyStars } };
+  const merged = S.mergeDocs(a, b);
+  same(merged.progress.collectionDone, { '1': true, '2000': true });
+  same(merged.progress.journeyStars, { j01: 3 });
+});

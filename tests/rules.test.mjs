@@ -9,6 +9,23 @@ for (const f of ['rng.js', 'rules.js', 'content.js', 'store.js'])
 
 const R = ctx.AXRules, S = ctx.AXStore, C = ctx.AXContent;
 
+const collection = JSON.parse(readFileSync(new URL('../assets/board-collection.json', import.meta.url), 'utf8'));
+if (collection.length !== 2000 || new Set(collection.map((board) => JSON.stringify(board))).size !== 2000)
+  throw new Error('expected 2000 distinct fixed collection boards');
+for (const [index, [rows, cols, bolts, arrows]] of collection.entries()) {
+  const point = (cell) => [Math.floor(cell / cols), cell % cols];
+  const allCells = [...bolts, ...arrows.flatMap(([, ...cells]) => cells)];
+  if (new Set(allCells).size !== allCells.length || allCells.some((cell) => cell < 0 || cell >= rows * cols))
+    throw new Error('bad collection occupancy on board ' + (index + 1));
+  const state = R.createGame({ seed: index, board: { rows, cols }, layout: {
+    bolts: bolts.map(point),
+    pieces: arrows.map(([d, ...cells], i) => ({ id: 'p' + (i + 1), d, cells: cells.map(point) })),
+  } });
+  const steps = R.solve(state);
+  if (!steps || steps.length !== arrows.length) throw new Error('unsolvable collection board ' + (index + 1));
+}
+console.log('2000 distinct fixed boards have legal solutions');
+
 // deterministic replay: same seed + commands → identical hash
 function playSeq(cfg, cmds) {
   let st = R.createGame(cfg);
@@ -42,6 +59,31 @@ if (blockedPiece) {
   if (pr.ok || pr.reason !== 'blocked-path') throw new Error('blocked exit accepted');
 }
 console.log('invalid command rejection OK');
+
+const laneBoard = R.createGame({
+  seed: 1, board: { rows: 4, cols: 6 },
+  layout: { bolts: [[1, 3]], pieces: [
+    { id: 'double', d: 1, cells: [[1, 1], [2, 1]] },
+    { id: 'blocker', d: 2, cells: [[2, 4]] },
+  ] },
+});
+const lanes = R.laneGuide(laneBoard, 'double');
+if (JSON.stringify(lanes.map((lane) => [lane.blocker, lane.cells.at(-1)])) !== '[[[1,3],[1,5]],[[2,4],[2,5]]]')
+  throw new Error('lane guide does not show both routes to the edge');
+console.log('lane guidance shows every path and the first blocker in each');
+
+for (const preset of C.ONE_TRY) {
+  const original = R.createGame(preset);
+  const solved = R.solve(original);
+  if (!solved) throw new Error('unsolvable one-try board: ' + preset.id);
+  const afterFirst = R.applyCommand(original, { type: 'exit', piece: solved[0] }).state;
+  const blocked = afterFirst.pieces.find((piece) => R.checkExit(afterFirst, piece.id) === R.INVALID.BLOCKED);
+  if (!blocked) throw new Error('one-try board needs a blocked arrow after its first clear move');
+  const reset = R.applyCommand(afterFirst, { type: 'probe', piece: blocked.id, atMs: 3200 });
+  if (!reset.ok || reset.events[0]?.type !== 'reset' || R.hashState(reset.state) !== R.hashState(original))
+    throw new Error('blocked move did not restore the exact one-try board: ' + preset.id);
+}
+console.log('one-try boards restore their exact opening on the first blocked tap');
 
 // every shipped config must be solvable
 for (const lvl of C.JOURNEY) {

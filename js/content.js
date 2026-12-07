@@ -132,6 +132,14 @@
       endless: false, theme: 'foundry', intro: 'Time limit, bolts, big rigs, no assists. The full test.' }
   ].map(function (c) { c.version = CONTENT_VERSION; return c; });
 
+  var ONE_TRY = [
+    { id: 'one-try-1', name: 'First Pass', seed: 621, board: { rows: 4, cols: 4 }, arrows: 7, bolts: 1, bigs: 0 },
+    { id: 'one-try-2', name: 'Narrow Pass', seed: 622, board: { rows: 5, cols: 6 }, arrows: 12, bolts: 3, bigs: 1 },
+    { id: 'one-try-3', name: 'Full Plate', seed: 623, board: { rows: 7, cols: 7 }, arrows: 18, bolts: 5, bigs: 2 },
+  ].map(function (cfg) {
+    return Object.assign(cfg, { version: CONTENT_VERSION, kind: 'challenge', oneTry: true, mechanics: { undo: false, hint: false } });
+  });
+
   // ---------- practice presets ----------
   var PRACTICE = [
     { id: 'casual', name: 'Casual',
@@ -248,6 +256,7 @@
     THEMES: THEMES,
     JOURNEY: JOURNEY,
     CHALLENGES: CHALLENGES,
+    ONE_TRY: ONE_TRY,
     PRACTICE: PRACTICE,
     SCORE_CHASE: SCORE_CHASE,
     ACHIEVEMENTS: ACHIEVEMENTS,

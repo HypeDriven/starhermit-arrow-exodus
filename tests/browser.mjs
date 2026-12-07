@@ -1,8 +1,7 @@
 // The packaged game in headless Chrome (playwright-core) at a desktop and a
 // phone viewport: the loader starts the pinned engine, the title shows, the
-// keyboard plays Journey stage 1 to the results card (Tab to Play, Enter, a
-// hint, then the arrow keys and Enter in the solver's order for the seeded
-// stage, as tests/native/journey.play does), a tap lands on the plate, with
+// Journey stage 1 reaches its results card by selecting the named arrows in
+// the solver's order, with
 // no console errors or warnings and no error screen. Run after
 // `npm run package` (the web runtime refuses files the index does not list).
 //   node tests/browser.mjs [--shots DIR]   (AX_VIEW=desktop|phone runs one view, AX_DEBUG=1 prints the console)
@@ -51,12 +50,15 @@ try {
     const ctx = await browser.newContext({ viewport: v.viewport, isMobile: v.isMobile, hasTouch: v.hasTouch, deviceScaleFactor: v.deviceScaleFactor });
     const page = await ctx.newPage();
     const problems = [];
+    let engineReady = false;
     // Headless Chrome's software GPU, and its missing audio device: the web
     // runtime reports clip loads and plays made while Chrome swaps its audio
     // output as "Audio output unavailable or replaced" (see the port report).
     const environment = /^No available adapters\.$|GL Driver Message|Audio output unavailable or replaced/;
     page.on('console', (m) => {
       if (process.env.AX_DEBUG) console.log('  console', m.type(), m.text().slice(0, 300));
+      // StarHermit releases its temporary 1×1 WebGL adapter probe at startup.
+      if (!engineReady && m.text() === 'WebGL: CONTEXT_LOST_WEBGL: loseContext: context lost') return;
       if ((m.type() === 'error' || m.type() === 'warning') && !environment.test(m.text())) problems.push(`${m.type()}: ${m.text()}`);
     });
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
@@ -68,24 +70,54 @@ try {
       const overlay = document.querySelector('.starhermit-overlay');
       return document.documentElement.dataset.starhermit === 'error' || (s && s.hidden && canvas?.getAttribute('role') === 'application' && overlay?.hidden);
     }, null, { timeout: 60000 }).then(() => true, () => false);
+    engineReady = started;
     await page.waitForTimeout(5000);
     const shot = async (name) => { if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${v.name}-${name}.png`), timeout: 120000 }); } };
     await shot('title');
-    // Play by keyboard (the first focus stop), a hint, a tap on the plate's
-    // middle (an empty cell or a blocked arrow: either is harmless to the
-    // solution below), then the solution.
-    await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
-    await page.waitForTimeout(2500);
-    await page.keyboard.press('KeyH'); await page.waitForTimeout(1000);
-    await shot('game');
-    const vp = page.viewportSize();
-    if (v.hasTouch) await page.touchscreen.tap(vp.width / 2, vp.height * 0.62);
-    else await page.mouse.click(vp.width / 2, vp.height * 0.62);
-    await page.waitForTimeout(500);
-    for (const k of ['ArrowUp','ArrowRight','ArrowRight','ArrowRight','Enter','ArrowLeft','Enter','ArrowLeft','Enter','ArrowDown','ArrowRight','Enter','ArrowUp','ArrowLeft','ArrowLeft','Enter']) { await page.keyboard.press(k); await page.waitForTimeout(v.hasTouch ? 600 : 200); }
-    await page.waitForTimeout(v.hasTouch ? 10000 : 5000);
+    async function choose(name, next) {
+      const button = page.getByRole('button', { name, exact: true }).first();
+      // Trusted controls can ignore a press while their screen is still opening.
+      for (let attempt = 0; attempt < 3 && !(await next.isVisible()); attempt++) {
+        const available = await button.waitFor({ timeout: 12000 }).then(() => true, async () => {
+          if (await next.isVisible()) return false;
+          // The tapped control may already be gone (arrow flew off); a slow software renderer can show the next state late.
+          if (attempt > 0 && await next.waitFor({ timeout: Number(process.env.AX_LATE || 90000) }).then(() => true, () => false)) return false;
+          throw new Error(`The ${name} button is not visible`);
+        });
+        if (!available) return;
+        // The engine's accessibility mirror names each control while the
+        // canvas receives pointer events at the mirror's coordinates.
+        const box = await button.boundingBox();
+        if (!box) throw new Error(`The ${name} button has no visible bounds`);
+        const x = box.x + box.width / 2, y = box.y + box.height / 2;
+        if (v.hasTouch) await page.touchscreen.tap(x, y);
+        else await page.mouse.click(x, y);
+        await next.waitFor({ timeout: 6000 }).catch(() => {});
+      }
+      await next.waitFor({ timeout: 10000 });
+    }
+    let cleared = false;
+    try {
+      const begin = page.getByRole('button', { name: 'Begin Journey', exact: true }).first();
+      await choose('Journey', begin);
+      await choose('Begin Journey', page.getByText('Journey 1 — First Flight', { exact: true }).first());
+      await choose(/^Hint\b/, page.getByText('Clear lane at row 1, column 4.', { exact: true }).first());
+      await shot('game');
+      const moves = [[1, 4], [1, 3], [1, 2], [2, 3], [1, 1]];
+      for (const [i, [row, col]] of moves.entries()) {
+        const next = i === moves.length - 1 ? page.getByText('Plate cleared!', { exact: true })
+          : page.getByText(new RegExp(`(?:^| · )${4 - i} arrows? left(?: · |$)`));
+        await choose(`Arrow at row ${row}, column ${col}`, next.first());
+        await page.waitForTimeout(650);
+      }
+      cleared = true;
+    } catch (error) {
+      problems.push(`journey: ${String(error.message).split('\n')[0]}`);
+      const hud = await page.getByText(/Score \d+ · \d+ arrows? left/).first().textContent({ timeout: 1000 }).catch(() => null);
+      if (hud) console.log(`  Last HUD: ${hud}`);
+      if (process.env.AX_DEBUG) console.log((await page.locator('body').ariaSnapshot()).slice(-4000));
+    }
     await shot('results');
-    const cleared = await page.evaluate(() => document.body.innerText.includes('Plate cleared'));
     const state = await page.evaluate(() => document.documentElement.dataset.starhermit ?? '');
     const errorText = state === 'error' ? await page.evaluate(() => document.querySelector('[role=alert]')?.textContent ?? '') : '';
     const ok = started && cleared && state !== 'error' && problems.length === 0;

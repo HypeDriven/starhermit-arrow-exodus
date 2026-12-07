@@ -1,0 +1,121 @@
+# viewport 1280x960@1
+until 750 Arrow Exodus
+frames 55
+click =Journey
+until 300 Begin Journey
+frames 16
+click =Back to Modes
+until 350 =Modes
+frames 14
+click Challenge — constrained goals
+until 550 Flawless Foundry
+frames 16
+until 550 One-try boards
+click =First Pass
+until 550 Challenge — First Pass
+expect A blocked arrow resets the board.
+frames 48
+expect Score 0 · 7 arrows left · 0 mistakes
+save one-try-opening
+key ArrowUp 2
+frames 3
+key ArrowDown 2
+frames 3
+key ArrowDown 2
+frames 3
+key ArrowDown 2
+frames 3
+key ArrowRight 2
+frames 3
+key ArrowRight 2
+frames 3
+key Enter 2
+frames 3
+frames 39
+expect Score 100 · 6 arrows left · 0 mistakes
+save one-try-one-launched
+key ArrowUp 2
+frames 3
+key ArrowUp 2
+frames 3
+key ArrowUp 2
+frames 3
+key ArrowRight 2
+frames 3
+key KeyG 2
+frames 3
+frames 12
+expect Score 100 · 6 arrows left · 0 mistakes
+save blocked-lane
+key Enter 2
+frames 3
+until 130 Blocked arrow. Board reset.
+frames 32
+expect Score 0 · 7 arrows left · 0 mistakes
+save restored
+key ArrowUp 2
+frames 3
+key ArrowDown 2
+frames 3
+key ArrowDown 2
+frames 3
+key ArrowDown 2
+frames 3
+key ArrowRight 2
+frames 3
+key ArrowRight 2
+frames 3
+key Enter 2
+frames 3
+frames 13
+expect Score 100 · 6 arrows left · 0 mistakes
+key ArrowUp 2
+frames 3
+key ArrowLeft 2
+frames 3
+key ArrowLeft 2
+frames 3
+key Enter 2
+frames 3
+frames 13
+key ArrowRight 2
+frames 3
+key ArrowRight 2
+frames 3
+key Enter 2
+frames 3
+frames 13
+key ArrowUp 2
+frames 3
+key ArrowUp 2
+frames 3
+key Enter 2
+frames 3
+frames 13
+key ArrowDown 2
+frames 3
+key ArrowDown 2
+frames 3
+key ArrowRight 2
+frames 3
+key Enter 2
+frames 3
+frames 13
+key ArrowUp 2
+frames 3
+key ArrowUp 2
+frames 3
+key Enter 2
+frames 3
+frames 13
+key ArrowLeft 2
+frames 3
+key ArrowLeft 2
+frames 3
+key Enter 2
+frames 3
+frames 13
+until 600 Plate cleared!
+frames 12
+expect Flawless bonus
+save result-flawless

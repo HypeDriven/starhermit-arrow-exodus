@@ -1,0 +1,14 @@
+# viewport 390x844
+# Open the engine's current graphics settings through the game's own Settings.
+until 600 Arrow Exodus
+frames 45
+touch =Settings
+until 150 Sound, graphics and more
+touch Sound, graphics and more
+until 150 More settings
+touch =More settings
+until 150 =Graphics
+frames 45
+touch =Graphics
+until 150 Frame rate limit
+save graphics-options-phone
