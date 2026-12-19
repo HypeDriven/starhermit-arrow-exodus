@@ -12,7 +12,7 @@
     "metadataSource": "starhermit.txt",
     "createdAt": "2026-09-01T07:00:26.545468+00:00",
     "coverArtSource": "manifest",
-    "coverArtUpdatedAt": "2026-12-17T08:44:25.091005+00:00",
+    "coverArtUpdatedAt": "2026-12-19T18:14:56.165757+00:00",
     "submittedByUserId": "2712e04e-461b-4d23-81ae-e40b429128a8",
     "submittedByUsername": "starhermit",
     "hosting": {
@@ -22,9 +22,9 @@
       "pinnedCommitSha": null,
       "deployedCommitSha": null,
       "deployError": null,
-      "deployedAt": "2026-12-17T08:44:25.077574+00:00",
+      "deployedAt": "2026-12-19T18:14:54.636987+00:00",
       "externalLaunchUrl": null,
-      "engineVersion": "1.62.0",
+      "engineVersion": "1.72.0",
       "deployWarning": null
     },
     "description": "Clear a board of arrow tiles by releasing each one when its path to the edge is open.",
@@ -36,10 +36,10 @@
     "links": [],
     "isDisabled": false
   },
-  "publishedAt": "2026-12-17T08:44:26.353Z",
-  "sourceCommit": "4f8be18cbd42351c8b48b7e1830e17f80e7cb672",
-  "bytesReceived": 3069893,
-  "archiveSha256": "3eab8d429c526108901f8625043a448e4384b4663edc0e6a1f22ef19d807bf58",
+  "publishedAt": "2026-12-19T18:14:56.484Z",
+  "sourceCommit": "3da562d4b49ef42c152c23619ecb2577aed91662",
+  "bytesReceived": 3069860,
+  "archiveSha256": "10dd3cd910101cc35ed501a1e771cfedb9bab38db256347ab84b61726253b8a7",
   "indexSha256": "f8d9b1485e95eb0b18f5b634af597f167886520eabd73993eb0fbd9816e93398",
   "result": {
     "staged": false,
@@ -48,10 +48,10 @@
     "clientPublished": true,
     "serverImageLoaded": false,
     "imageDigest": null,
-    "bytesReceived": 3069893,
+    "bytesReceived": 3069860,
     "mode": "replace",
     "filesRemoved": 0,
-    "engineVersion": "1.62.0",
+    "engineVersion": "1.72.0",
     "deployWarning": null
   },
   "liveVerification": {
