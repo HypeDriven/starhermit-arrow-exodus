@@ -402,6 +402,7 @@ export function buildBoard(state: RState): void {
   clearGuide();
   freeDots = new Map();
   boltMeshes = [];
+  for (const o of boardGroup.children) if (o instanceof InstancedMesh) o.dispose();
   clear(boardGroup);
   for (const g of boardGeos.splice(0)) g.dispose();
   cellPos.clear();
